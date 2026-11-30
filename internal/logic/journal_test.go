@@ -78,7 +78,7 @@ func TestJournalSource(t *testing.T) {
 	if err != nil {
 		t.Skipf("最新 journal 条目缺少可解析的 RFC3339 时间戳（%q），跳过 search 断言: %v", newest.Time, err)
 	}
-	search := mustSearch(t, registry, SearchRequest{Source: "journal", Keyword: token, Limit: 5, since: entryTime.Add(-2 * time.Minute)})
+	search := mustSearch(t, registry, SearchRequest{Source: "journal", Keyword: token, Limit: 5, Since: entryTime.Add(-2 * time.Minute).Format(time.RFC3339)})
 	if search.Count == 0 {
 		t.Fatalf("journal search keyword=%q 无命中", token)
 	}

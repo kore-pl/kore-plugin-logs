@@ -93,9 +93,10 @@ type SearchRequest struct {
 	Query   string `json:"query"`
 	Keyword string `json:"keyword"`
 	Limit   int    `json:"limit"`
-	// since 是 journal 搜索的显式扫描下界（逻辑层入口/测试注入）：非零时优先于
-	// KORE_LOG_SEARCH_WINDOW；零值时按默认窗口（最近 7 天）解析。
-	since  time.Time
+	// Since 是 journal 搜索的显式扫描下界（RFC3339，可空，协议层透传）：非空且合法时
+	// 优先于 KORE_LOG_SEARCH_WINDOW；空串按默认窗口（最近 7 天）解析；非法值返回 E_INVALID。
+	// 文件来源不使用该时间过滤，仍整文件分块扫描（行为不变）。
+	Since  string `json:"since"`
 	Fault  Fault  `json:"-"`
 	Debugf Debugf `json:"-"`
 }

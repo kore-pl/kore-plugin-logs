@@ -33,6 +33,11 @@ func (r *Registry) Search(req SearchRequest) (*SearchResult, *FaultError) {
 	if perr != nil {
 		return nil, perr
 	}
+	// 显式 since 先解析再查来源：非法值必须给出可读的 E_INVALID，不因来源类型不同而静默放过。
+	since, _, perr := parseSince(req.Since)
+	if perr != nil {
+		return nil, perr
+	}
 	entry, perr := r.lookup(req.Source)
 	if perr != nil {
 		return nil, perr
@@ -45,7 +50,7 @@ func (r *Registry) Search(req SearchRequest) (*SearchResult, *FaultError) {
 	case SourceTypeJournal:
 		// 生效窗口：显式 since 优先；否则 KORE_LOG_SEARCH_WINDOW（默认最近 7 天）。
 		// 窗口同时进响应（window/window_source/since/note）与 DEBUG 日志，超时错误也带窗口。
-		win := effectiveSearchWindow(req.since, time.Now())
+		win := effectiveSearchWindow(since, time.Now())
 		debugf(req.Debugf, "logs.search source=%s window=%s window_source=%s since=%s",
 			entry.spec.Name, win.windowText(), win.source, win.sinceText())
 		matches, total, scanned, truncated, jerr := searchJournal(query, limit, win)

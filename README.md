@@ -49,7 +49,9 @@ kore 日志查看分析插件（M5 批1 · 生产级）：真实读取日志文�
 | --- | --- | --- | --- |
 | 环境变量 `KORE_LOG_SEARCH_WINDOW` | 1h–720h（`time.ParseDuration`，须带单位，如 `24h`） | `168h`（7 天） | 回落 `168h` 并打 WARN（stderr），响应 `note` 同时披露回落原因 |
 
-- **显式下界优先**：逻辑层传入的 `since`（当前由测试/内部调用注入）一旦非零，环境变量与默认窗口都不生效。
+- **显式下界优先**：`logs.search` 协议入参 `since`（RFC3339，可空）一旦传入即优先，环境变量与默认
+  窗口都不生效；非法值返回 `E_INVALID`（`since 必须是 RFC3339 时间`），不传时走默认窗口。
+  仅 journal 来源使用该下界，文件来源仍整文件扫描（见下）。
 - **响应披露生效窗口**：`window`（窗口宽度，如 `168h0m0s`；显式 `since` 时为空）、
   `window_source`（`default` / `env` / `since`）、`since`（实际 `--since` 下界，UTC RFC3339）、
   `note`（一句话说明窗口来源）；DEBUG 日志记录同一窗口。
@@ -63,7 +65,7 @@ kore 日志查看分析插件（M5 批1 · 生产级）：真实读取日志文�
 | --- | --- | --- |
 | `logs.sources` | 无 | `sources[{name,file,type,exists,readable,size_bytes,modified_at,note}]`、`count`；**不含宿主绝对路径** |
 | `logs.tail` | `source`、`lines`（默认 100，1–500）、`keyword?`、`since?`（RFC3339）、`position?` | `entries[{text,time,level,truncated}]`（旧→新）、`count`、`position`、`scanned_bytes`、`truncated`、`line_truncated`、`file` |
-| `logs.search` | `source`、`query`（必填，≤256 字节；`keyword` 兼容）、`limit`（默认 100，1–1000） | `matches[{line_no,text,time,level,truncated}]`、`total`、`scanned_bytes`、`truncated`；journal 来源另带 `window` / `window_source` / `since` / `note`（生效窗口，见上） |
+| `logs.search` | `source`、`query`（必填，≤256 字节；`keyword` 兼容）、`limit`（默认 100，1–1000）、`since?`（RFC3339，可空；仅 journal 来源生效，文件来源忽略） | `matches[{line_no,text,time,level,truncated}]`、`total`、`scanned_bytes`、`truncated`；journal 来源另带 `window` / `window_source` / `since` / `note`（生效窗口，见上） |
 | `logs.stats` | `source` | `path`（`来源名/文件名`）、`size_bytes`、`lines`（>64 MiB 为 `null`）、`modified_at`、`readable`、`note` |
 | `logs.download` | `source?` / `lines?`（默认 1000，1–10000）/ `from_line?` + `to_line?`（行区间）；或 `id` + `offset?` + `limit?`（默认 1 MiB，≤4 MiB） | `path` / `filename` / `id` / `size_bytes` / `lines` / `data_base64`、`offset` / `next_offset` / `eof` / `chunk_bytes` / `max_chunk_bytes`、`truncated` |
 | `logs.follow` | `source`、`cursor?`、`max_lines?`（默认 200，1–500）、`max_bytes?`（默认 1 MiB，≤4 MiB）、`keyword?` | `cursor`、`entries[]`、`count`、`eof`、`reset`、`position`、`scanned_bytes`、`truncated`、`line_truncated` |

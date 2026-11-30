@@ -131,6 +131,27 @@ func TestLogsStatsProtocol(t *testing.T) {
 	}
 }
 
+// TestLogsSearchSincePassThrough 覆盖协议 since 文本透传到 logic 请求：合法值原样透传，
+// 缺省为空串（logic 按默认窗口解析）。
+func TestLogsSearchSincePassThrough(t *testing.T) {
+	valid := "2026-11-22T10:00:00Z"
+	req, perr := parseSearchParams(json.RawMessage(`{"source":"app","query":"x","since":"`+valid+`"}`), logic.FaultNone)
+	if perr != nil {
+		t.Fatalf("since=%q 解析意外错误: %v", valid, perr)
+	}
+	if req.Since != valid {
+		t.Fatalf("Since=%q，期望透传 %q", req.Since, valid)
+	}
+
+	empty, perr := parseSearchParams(json.RawMessage(`{"source":"app","query":"x"}`), logic.FaultNone)
+	if perr != nil {
+		t.Fatalf("缺省 since 解析意外错误: %v", perr)
+	}
+	if empty.Since != "" {
+		t.Fatalf("缺省 Since=%q，期望空串（走默认窗口）", empty.Since)
+	}
+}
+
 // TestLogsInvalidParams 覆盖非法入参返回 E_INVALID。
 func TestLogsInvalidParams(t *testing.T) {
 	cfg, _ := logConfig(t, "x\n")
@@ -144,6 +165,7 @@ func TestLogsInvalidParams(t *testing.T) {
 		{"tail since 非法", "logs.tail", `{"source":"app","since":"yesterday"}`, "since 必须是 RFC3339"},
 		{"search 缺 query", "logs.search", `{"source":"app"}`, "query 必填"},
 		{"search limit 超限", "logs.search", `{"source":"app","query":"x","limit":1001}`, "limit 必须在"},
+		{"search since 非法", "logs.search", `{"source":"app","query":"x","since":"yesterday"}`, "since 必须是 RFC3339"},
 		{"stats 缺 source", "logs.stats", `{}`, "source 必填"},
 		{"download 缺 state_dir", "logs.download", `{"source":"app"}`, "KORE_STATE_DIR"},
 	}

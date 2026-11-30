@@ -2,8 +2,11 @@ package logic
 
 import (
 	"bytes"
+	"errors"
 	"log/slog"
 	"os"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -292,5 +295,100 @@ func TestParseSearchWindowWidth(t *testing.T) {
 		if _, ok := parseSearchWindowWidth(raw); ok {
 			t.Fatalf("raw=%q 应判为非法", raw)
 		}
+	}
+}
+
+// fakeJournalctl 在临时目录放一个 journalctl 替身脚本并置于 PATH 最前：脚本把收到的参数
+// 逐行写入 KORE_FAKE_JOURNAL_ARGS 指向的文件，再输出一行固定内容。journal 搜索用例因此
+// 不读取真实 journal，也不依赖宿主是否安装 journalctl。
+func fakeJournalctl(t *testing.T) string {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("journalctl 替身脚本仅适用于 unix")
+	}
+	argsFile := filepath.Join(t.TempDir(), "journalctl-args.txt")
+	dir := t.TempDir()
+	script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$KORE_FAKE_JOURNAL_ARGS\"\n" +
+		"printf '%s\\n' '2026-11-02T00:00:00+0800 host app[1]: needle'\n"
+	if err := os.WriteFile(filepath.Join(dir, "journalctl"), []byte(script), 0o700); err != nil {
+		t.Fatalf("写 journalctl 替身失败: %v", err)
+	}
+	t.Setenv("KORE_FAKE_JOURNAL_ARGS", argsFile)
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return argsFile
+}
+
+// journalctlArgs 读替身脚本记录的参数；脚本未执行时返回空串。
+func journalctlArgs(t *testing.T, argsFile string) string {
+	t.Helper()
+	raw, err := os.ReadFile(argsFile)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return ""
+		}
+		t.Fatalf("读 journalctl 参数失败: %v", err)
+	}
+	return string(raw)
+}
+
+// TestSearchJournalSinceWins 覆盖协议显式 since 优先：即使 KORE_LOG_SEARCH_WINDOW 合法也
+// 不生效，生效窗口来源为 since、响应披露该下界，且 journalctl 参数带同一 --since。
+func TestSearchJournalSinceWins(t *testing.T) {
+	argsFile := fakeJournalctl(t)
+	t.Setenv(searchWindowEnv, "24h")
+	registry := NewRegistry([]SourceSpec{{Name: "journal", Type: SourceTypeJournal}})
+	explicit := "2026-11-01T00:00:00Z"
+	result := mustSearch(t, registry, SearchRequest{Source: "journal", Query: "needle", Since: explicit})
+	if result.WindowSource != windowSourceSince || result.Since != explicit || result.Window != "" {
+		t.Fatalf("window=%q source=%q since=%q，期望空窗口/since/%s",
+			result.Window, result.WindowSource, result.Since, explicit)
+	}
+	if args := journalctlArgs(t, argsFile); !strings.Contains(args, "--since="+explicit) {
+		t.Fatalf("journalctl 参数=%q，期望包含 --since=%s", args, explicit)
+	}
+}
+
+// TestSearchJournalDefaultWindowFromProtocol 覆盖不传 since：按默认 168h 窗口扫描，
+// 响应 window_source=default 且 journalctl 参数带默认下界。
+func TestSearchJournalDefaultWindowFromProtocol(t *testing.T) {
+	argsFile := fakeJournalctl(t)
+	unsetEnv(t, searchWindowEnv)
+	registry := NewRegistry([]SourceSpec{{Name: "journal", Type: SourceTypeJournal}})
+	result := mustSearch(t, registry, SearchRequest{Source: "journal", Query: "needle"})
+	if result.Window != "168h0m0s" || result.WindowSource != windowSourceDefault || result.Since == "" {
+		t.Fatalf("window=%q source=%q since=%q，期望 168h0m0s/default/非空下界",
+			result.Window, result.WindowSource, result.Since)
+	}
+	if args := journalctlArgs(t, argsFile); !strings.Contains(args, "--since=") {
+		t.Fatalf("journalctl 参数=%q，期望默认窗口落进 --since", args)
+	}
+	lower, err := time.Parse(time.RFC3339, result.Since)
+	if err != nil {
+		t.Fatalf("响应 since=%q 不是 RFC3339: %v", result.Since, err)
+	}
+	if delta := time.Since(lower.Add(searchWindowDefaultWidth)); delta > 2*time.Minute || delta < -2*time.Minute {
+		t.Fatalf("默认下界 %s 与 now-168h 偏差过大: %v", result.Since, delta)
+	}
+}
+
+// TestSearchSinceInvalidProtocol 覆盖非法 since：返回可读 E_INVALID，且不启动 journalctl。
+func TestSearchSinceInvalidProtocol(t *testing.T) {
+	argsFile := fakeJournalctl(t)
+	registry := NewRegistry([]SourceSpec{{Name: "journal", Type: SourceTypeJournal}})
+	_, ferr := registry.Search(SearchRequest{Source: "journal", Query: "needle", Since: "yesterday"})
+	if ferr == nil || ferr.Code != CodeInvalid || !strings.Contains(ferr.Message, "since 必须是 RFC3339") {
+		t.Fatalf("ferr=%v，期望 E_INVALID + since RFC3339 提示", ferr)
+	}
+	if args := journalctlArgs(t, argsFile); args != "" {
+		t.Fatalf("非法 since 不应启动 journalctl，实际参数=%q", args)
+	}
+}
+
+// TestSearchFileSourceIgnoresSince 覆盖文件来源：显式 since 不走时间过滤，整文件扫描语义不变。
+func TestSearchFileSourceIgnoresSince(t *testing.T) {
+	registry := fileRegistry(t, writeTempFile(t, "alpha\nneedle\n"))
+	result := mustSearch(t, registry, SearchRequest{Source: "app", Query: "needle", Since: "2026-11-01T00:00:00Z"})
+	if result.Count != 1 || result.Window != "" || result.WindowSource != "" || result.Since != "" {
+		t.Fatalf("result=%+v，期望文件来源照常命中且不带窗口字段", result)
 	}
 }

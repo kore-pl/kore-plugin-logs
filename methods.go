@@ -229,11 +229,14 @@ type tailParams struct {
 	Position *int64 `json:"position"`
 }
 
+// searchParams 是 logs.search 的入参；since 是 journal 搜索的显式扫描下界
+// （RFC3339，可空），透传给 logic.SearchRequest，由 logic 统一校验与解析。
 type searchParams struct {
 	Source  string `json:"source"`
 	Query   string `json:"query"`
 	Keyword string `json:"keyword"`
 	Limit   *int   `json:"limit"`
+	Since   string `json:"since"`
 }
 
 type statsParams struct {
@@ -320,7 +323,9 @@ func parseSearchParams(raw json.RawMessage, fault logic.Fault) (logic.SearchRequ
 	if perr := decodeObject(raw, &p); perr != nil {
 		return logic.SearchRequest{}, perr
 	}
-	req := logic.SearchRequest{Source: p.Source, Query: p.Query, Keyword: p.Keyword, Fault: fault}
+	req := logic.SearchRequest{
+		Source: p.Source, Query: p.Query, Keyword: p.Keyword, Since: p.Since, Fault: fault,
+	}
 	if p.Limit != nil {
 		req.Limit = *p.Limit
 	}

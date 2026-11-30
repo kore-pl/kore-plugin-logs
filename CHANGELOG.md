@@ -10,6 +10,9 @@
   `window` / `window_source`（`default`/`env`/`since`）/ `since`，并用 `note` 披露窗口来源，
   DEBUG 日志记录同一窗口；15s 查询超时的错误信息带上生效窗口与收窄建议，排障不再只有一句「超时」。
   文件来源语义不变（整文件分块扫描）。
+- `logs.search` 新增协议入参 `since`（RFC3339，可空）：显式下界优先于 `KORE_LOG_SEARCH_WINDOW`
+  与默认 7 天窗口；非法值返回 `E_INVALID`（`since 必须是 RFC3339 时间`），不传沿用默认窗口；
+  仅 journal 来源生效，文件来源仍整文件分块扫描（行为不变）。
 
 ### Changed
 
