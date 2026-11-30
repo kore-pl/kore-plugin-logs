@@ -282,7 +282,7 @@ const (
 	MaxLineBytes = 8 << 10
 )
 
-// Fault 是故障注入模式，取环境变量 KORE_FAULT；空值表示不注入。
+// Fault 是故障注入模式，仅供测试以构造参数注入；生产恒为空，不读环境变量。
 type Fault string
 
 const (
