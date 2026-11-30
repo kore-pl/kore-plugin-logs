@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // Search 实现 logs.search：全文件按 64 KiB 逐块扫描，统计**全文命中总行数**（Total），
@@ -42,7 +43,12 @@ func (r *Registry) Search(req SearchRequest) (*SearchResult, *FaultError) {
 	}
 	switch entry.spec.Type {
 	case SourceTypeJournal:
-		matches, total, scanned, truncated, jerr := searchJournal(query, limit, req.since)
+		// 生效窗口：显式 since 优先；否则 KORE_LOG_SEARCH_WINDOW（默认最近 7 天）。
+		// 窗口同时进响应（window/window_source/since/note）与 DEBUG 日志，超时错误也带窗口。
+		win := effectiveSearchWindow(req.since, time.Now())
+		debugf(req.Debugf, "logs.search source=%s window=%s window_source=%s since=%s",
+			entry.spec.Name, win.windowText(), win.source, win.sinceText())
+		matches, total, scanned, truncated, jerr := searchJournal(query, limit, win)
 		if jerr != nil {
 			return nil, jerr
 		}
@@ -51,6 +57,7 @@ func (r *Registry) Search(req SearchRequest) (*SearchResult, *FaultError) {
 		result.Total = total
 		result.ScannedBytes = scanned
 		result.Truncated = truncated
+		applySearchWindow(result, win)
 	default:
 		file, ferr := r.openFile(entry)
 		if ferr != nil {

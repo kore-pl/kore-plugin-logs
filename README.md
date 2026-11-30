@@ -10,6 +10,7 @@ kore 日志查看分析插件（M5 批1 · 生产级）：真实读取日志文�
 - **真实读取**：按配置登记的来源读取宿主日志；不做内存样例、不内置任何日志内容。
 - **不整读**：`tail` 从文件尾按 64 KiB 分块反向扫描，`search` 正向分块扫描；
   单次扫描硬上限 64 MiB，单行上限 8 KiB，GB 级日志也不会被整体读入内存。
+  journal 搜索默认只扫最近 7 天（`KORE_LOG_SEARCH_WINDOW` 可调 1h–720h），不整本 `--grep`。
 - **来源白名单**：只接受 `KORE_LOGS_SOURCES` 中登记的 `name`，请求永不携带路径。
 - **协议**：`kore.plugin.v1`，连接内核注入的 UDS，`kore.hello` 握手后进入会话循环；
   stdout 留给协议帧，日志写 stderr。
@@ -39,13 +40,30 @@ kore 日志查看分析插件（M5 批1 · 生产级）：真实读取日志文�
 - 路径解析：装载时固定父目录的真实路径，每次读取重新解析并比对，最终文件不得是符号链接，
   打开后再用 `os.SameFile` 复核 inode——防目录/文件被替换攻击。
 
+### journal 搜索窗口
+
+`logs.search` 命中 `journal` 来源且未显式给下界时，只扫描**最近 7 天**——系统 journal 可达数 GiB，
+全量 `--grep` 会正面撞上 15s 查询超时：
+
+| 配置 | 合法区间 | 默认 | 非法处理 |
+| --- | --- | --- | --- |
+| 环境变量 `KORE_LOG_SEARCH_WINDOW` | 1h–720h（`time.ParseDuration`，须带单位，如 `24h`） | `168h`（7 天） | 回落 `168h` 并打 WARN（stderr），响应 `note` 同时披露回落原因 |
+
+- **显式下界优先**：逻辑层传入的 `since`（当前由测试/内部调用注入）一旦非零，环境变量与默认窗口都不生效。
+- **响应披露生效窗口**：`window`（窗口宽度，如 `168h0m0s`；显式 `since` 时为空）、
+  `window_source`（`default` / `env` / `since`）、`since`（实际 `--since` 下界，UTC RFC3339）、
+  `note`（一句话说明窗口来源）；DEBUG 日志记录同一窗口。
+- **超时错误可排障**：15s 查询超时的错误信息带上生效窗口、已扫描字节与收窄建议
+  （把窗口调小或换更精确的关键词），不再只回一句「超时」。
+- 文件来源不套用该窗口：`search` 仍对整文件逐块扫描（受 64 MiB 预算约束）。
+
 ## 方法
 
 | 方法 | 入参 | 结果要点 |
 | --- | --- | --- |
 | `logs.sources` | 无 | `sources[{name,file,type,exists,readable,size_bytes,modified_at,note}]`、`count`；**不含宿主绝对路径** |
 | `logs.tail` | `source`、`lines`（默认 100，1–500）、`keyword?`、`since?`（RFC3339）、`position?` | `entries[{text,time,level,truncated}]`（旧→新）、`count`、`position`、`scanned_bytes`、`truncated`、`line_truncated`、`file` |
-| `logs.search` | `source`、`query`（必填，≤256 字节；`keyword` 兼容）、`limit`（默认 100，1–1000） | `matches[{line_no,text,time,level,truncated}]`、`total`、`scanned_bytes`、`truncated` |
+| `logs.search` | `source`、`query`（必填，≤256 字节；`keyword` 兼容）、`limit`（默认 100，1–1000） | `matches[{line_no,text,time,level,truncated}]`、`total`、`scanned_bytes`、`truncated`；journal 来源另带 `window` / `window_source` / `since` / `note`（生效窗口，见上） |
 | `logs.stats` | `source` | `path`（`来源名/文件名`）、`size_bytes`、`lines`（>64 MiB 为 `null`）、`modified_at`、`readable`、`note` |
 | `logs.download` | `source?` / `lines?`（默认 1000，1–10000）/ `from_line?` + `to_line?`（行区间）；或 `id` + `offset?` + `limit?`（默认 1 MiB，≤4 MiB） | `path` / `filename` / `id` / `size_bytes` / `lines` / `data_base64`、`offset` / `next_offset` / `eof` / `chunk_bytes` / `max_chunk_bytes`、`truncated` |
 | `logs.follow` | `source`、`cursor?`、`max_lines?`（默认 200，1–500）、`max_bytes?`（默认 1 MiB，≤4 MiB）、`keyword?` | `cursor`、`entries[]`、`count`、`eof`、`reset`、`position`、`scanned_bytes`、`truncated`、`line_truncated` |
@@ -88,6 +106,7 @@ kore 日志查看分析插件（M5 批1 · 生产级）：真实读取日志文�
 - `search` 从文件头逐块扫描，`line_no` 为 1 起真实行号；达到 `limit` 或 64 MiB 上限时 `truncated=true`。
 - 单行超过 8 KiB 时保留前缀、对应条目 `truncated=true`，累计体现在 `line_truncated`。
 - `journal` 来源通过 `journalctl --output=short-iso` 读取（`--grep` + `--case-sensitive=no`），
+  `search` 默认只扫最近 7 天（见「journal 搜索窗口」）；
   无 journalctl / 无权限时 `sources` 标记 `readable=false`，`tail`/`search` 返回 `E_UPSTREAM`。
 - 文件不存在：`tail`/`search` 返回 `E_NOTFOUND`；`stats` 返回成功 + `readable=false` + `note`。
 - 未登记的 `source`、非法 `lines`/`limit`/`since`/`keyword`、非对象参数返回 `E_INVALID`。

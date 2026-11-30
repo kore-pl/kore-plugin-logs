@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os/exec"
 	"regexp"
@@ -126,12 +127,13 @@ func tailJournal(need int, keyword string, since time.Time, hasSince bool, match
 
 // searchJournal 通过 journalctl 的 grep 预过滤后流式读取；统计全文命中总数（Total），
 // Matches 只保留前 limit 条，达到 limit 或 64 MiB 即停。
-// since 非零时追加 --since 把扫描收窄到该时间之后（测试注入）；生产调用方不设置，
-// 零值保持原有全量扫描语义不变。
-func searchJournal(keyword string, limit int, since time.Time) ([]SearchMatch, int, int64, bool, *FaultError) {
+// win 是生效扫描窗口（显式 since 或默认 7 天，见 resolveSearchWindow），
+// 始终以 --since 收窄扫描，避免对数 GiB 系统 journal 做全量 --grep；
+// 超时错误会带上生效窗口与缩小建议。
+func searchJournal(keyword string, limit int, win searchWindow) ([]SearchMatch, int, int64, bool, *FaultError) {
 	ctx, cancel := context.WithTimeout(context.Background(), journalSearchTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, journalBin, journalSearchArgs(keyword, since)...)
+	cmd := exec.CommandContext(ctx, journalBin, journalSearchArgs(keyword, win.since)...)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return nil, 0, 0, false, methodErr(CodeUpstream, "journalctl 无法启动")
@@ -179,12 +181,12 @@ func searchJournal(keyword string, limit int, since time.Time) ([]SearchMatch, i
 	}
 	if err := cmd.Wait(); err != nil && !truncated {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return nil, 0, scanned, false, methodErr(CodeUpstream, "journalctl 查询超时")
+			return nil, 0, scanned, false, journalSearchTimeoutError(win, scanned)
 		}
 		return nil, 0, scanned, false, methodErr(CodeUpstream, "journalctl 查询失败")
 	}
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return nil, 0, scanned, false, methodErr(CodeUpstream, "journalctl 查询超时")
+		return nil, 0, scanned, false, journalSearchTimeoutError(win, scanned)
 	}
 	if total > len(matches) {
 		truncated = true
@@ -192,8 +194,16 @@ func searchJournal(keyword string, limit int, since time.Time) ([]SearchMatch, i
 	return matches, total, scanned, truncated, nil
 }
 
-// journalSearchArgs 构造 journalctl 搜索参数。since 为零值时**不加** --since，
-// 保持生产默认的全量扫描语义；非零值（仅测试注入）只扫描该时间之后的条目，
+// journalSearchTimeoutError 构造超时错误：带生效窗口、已扫描字节与可执行的收窄建议。
+// 只报「超时」无法排障——调用方需要知道扫的是多大窗口、下一步该怎么收窄。
+func journalSearchTimeoutError(win searchWindow, scanned int64) *FaultError {
+	return methodErr(CodeUpstream, fmt.Sprintf(
+		"journalctl 查询超时（窗口 %s，已扫描 %d 字节）：%s，或改用更精确的关键词",
+		win.label(), scanned, win.shrinkHint()))
+}
+
+// journalSearchArgs 构造 journalctl 搜索参数。since 为零值时**不加** --since（参数级兼容/单测）；
+// 生产搜索总是带生效窗口下界，非零值把扫描收窄到该时间之后，
 // 避免在数 GiB 的系统 journal 上做全量 --grep。
 func journalSearchArgs(keyword string, since time.Time) []string {
 	args := []string{"-q", "--no-pager", "--output=short-iso"}

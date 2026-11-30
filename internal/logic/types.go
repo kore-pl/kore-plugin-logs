@@ -93,8 +93,8 @@ type SearchRequest struct {
 	Query   string `json:"query"`
 	Keyword string `json:"keyword"`
 	Limit   int    `json:"limit"`
-	// since 是 journal 搜索的扫描下界，仅同包测试注入：生产调用方不设置，
-	// 零值保持原有全量扫描语义（不加 --since）。
+	// since 是 journal 搜索的显式扫描下界（逻辑层入口/测试注入）：非零时优先于
+	// KORE_LOG_SEARCH_WINDOW；零值时按默认窗口（最近 7 天）解析。
 	since  time.Time
 	Fault  Fault  `json:"-"`
 	Debugf Debugf `json:"-"`
@@ -122,7 +122,14 @@ type SearchResult struct {
 	Matches      []SearchMatch `json:"matches"`
 	ScannedBytes int64         `json:"scanned_bytes"`
 	Truncated    bool          `json:"truncated"`
-	Note         string        `json:"note,omitempty"`
+	// Window / WindowSource / Since / Note 只在 journal 来源披露生效扫描窗口：
+	// Window 是配置的窗口宽度（如 168h0m0s；显式 since 时为空），WindowSource 取值
+	// default / env / since，Since 是实际 --since 下界（UTC RFC3339），Note 解释窗口来源
+	// （配置非法回落时附带回落原因）。文件来源整文件扫描，这些字段保持为空。
+	Window       string `json:"window,omitempty"`
+	WindowSource string `json:"window_source,omitempty"`
+	Since        string `json:"since,omitempty"`
+	Note         string `json:"note,omitempty"`
 }
 
 // DownloadRequest 是 logs.download 的显式入参。StateDir 由运行期注入（KORE_STATE_DIR）。

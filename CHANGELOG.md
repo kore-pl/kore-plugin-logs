@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Added
+
+- `logs.search` 的 journal 来源**不再全量扫描**：未显式给下界时默认只扫最近 **7 天**（168h），
+  窗口可用 `KORE_LOG_SEARCH_WINDOW` 配置（1h–720h，`time.ParseDuration` 语义；非法值回落
+  默认并在 stderr 打 WARN）；显式 `since` 优先于环境变量与默认窗口。响应新增
+  `window` / `window_source`（`default`/`env`/`since`）/ `since`，并用 `note` 披露窗口来源，
+  DEBUG 日志记录同一窗口；15s 查询超时的错误信息带上生效窗口与收窄建议，排障不再只有一句「超时」。
+  文件来源语义不变（整文件分块扫描）。
+
 ### Changed
 
 - 故障注入收敛为**仅测试可注入**：删除 `loadConfig` 中读取 `KORE_FAULT` 环境变量的分支，
