@@ -126,11 +126,12 @@ func tailJournal(need int, keyword string, since time.Time, hasSince bool, match
 
 // searchJournal 通过 journalctl 的 grep 预过滤后流式读取；统计全文命中总数（Total），
 // Matches 只保留前 limit 条，达到 limit 或 64 MiB 即停。
-func searchJournal(keyword string, limit int) ([]SearchMatch, int, int64, bool, *FaultError) {
+// since 非零时追加 --since 把扫描收窄到该时间之后（测试注入）；生产调用方不设置，
+// 零值保持原有全量扫描语义不变。
+func searchJournal(keyword string, limit int, since time.Time) ([]SearchMatch, int, int64, bool, *FaultError) {
 	ctx, cancel := context.WithTimeout(context.Background(), journalSearchTimeout)
 	defer cancel()
-	args := []string{"-q", "--no-pager", "--output=short-iso", "--case-sensitive=no", "--grep=" + regexp.QuoteMeta(keyword)}
-	cmd := exec.CommandContext(ctx, journalBin, args...)
+	cmd := exec.CommandContext(ctx, journalBin, journalSearchArgs(keyword, since)...)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return nil, 0, 0, false, methodErr(CodeUpstream, "journalctl 无法启动")
@@ -189,4 +190,15 @@ func searchJournal(keyword string, limit int) ([]SearchMatch, int, int64, bool, 
 		truncated = true
 	}
 	return matches, total, scanned, truncated, nil
+}
+
+// journalSearchArgs 构造 journalctl 搜索参数。since 为零值时**不加** --since，
+// 保持生产默认的全量扫描语义；非零值（仅测试注入）只扫描该时间之后的条目，
+// 避免在数 GiB 的系统 journal 上做全量 --grep。
+func journalSearchArgs(keyword string, since time.Time) []string {
+	args := []string{"-q", "--no-pager", "--output=short-iso"}
+	if !since.IsZero() {
+		args = append(args, "--since="+since.Format(time.RFC3339))
+	}
+	return append(args, "--case-sensitive=no", "--grep="+regexp.QuoteMeta(keyword))
 }

@@ -93,8 +93,11 @@ type SearchRequest struct {
 	Query   string `json:"query"`
 	Keyword string `json:"keyword"`
 	Limit   int    `json:"limit"`
-	Fault   Fault  `json:"-"`
-	Debugf  Debugf `json:"-"`
+	// since 是 journal 搜索的扫描下界，仅同包测试注入：生产调用方不设置，
+	// 零值保持原有全量扫描语义（不加 --since）。
+	since  time.Time
+	Fault  Fault  `json:"-"`
+	Debugf Debugf `json:"-"`
 }
 
 // SearchMatch 是一条命中：LineNo 为 1 起行号，Text 为行内容（超长截断）。

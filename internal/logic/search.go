@@ -42,7 +42,7 @@ func (r *Registry) Search(req SearchRequest) (*SearchResult, *FaultError) {
 	}
 	switch entry.spec.Type {
 	case SourceTypeJournal:
-		matches, total, scanned, truncated, jerr := searchJournal(query, limit)
+		matches, total, scanned, truncated, jerr := searchJournal(query, limit, req.since)
 		if jerr != nil {
 			return nil, jerr
 		}
