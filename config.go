@@ -43,7 +43,9 @@ type config struct {
 	requiresKore string
 	capabilities []string
 	startedAt    time.Time
-	fault        string
+	// fault 仅供测试通过构造参数注入（G-20 故障注入用例），生产恒为空，
+	// 不从环境变量读取。
+	fault string
 	// stateDir 是插件状态目录（KORE_STATE_DIR），配置落盘为 <stateDir>/config.json。
 	stateDir string
 	// store 是配置文件的 0600 原子读写器。
@@ -81,7 +83,6 @@ func loadConfig() (config, error) {
 		requiresKore: m.RequiresKore,
 		capabilities: m.Capabilities,
 		startedAt:    time.Now(),
-		fault:        os.Getenv("KORE_FAULT"),
 		stateDir:     stateDir,
 		store:        store,
 		values:       values,

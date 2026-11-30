@@ -102,7 +102,9 @@ kore 日志查看分析插件（M5 批1 · 生产级）：真实读取日志文�
 
 ## 故障注入
 
-运行期设置 `KORE_FAULT`（`kill` / `timeout` / `disk-full` / `cgroup-oom`），方法入口统一返回结构化错误：
+故障注入只服务于测试，生产二进制没有任何故障环境变量入口：`config.fault` 生产恒为空，
+`tests/fault/` 把 `logic.Fault*`（`kill` / `timeout` / `disk-full` / `cgroup-oom`）
+作为构造参数直接传给方法入口，方法入口统一返回结构化错误：
 
 | 故障 | 错误码 |
 | --- | --- |
