@@ -1,7 +1,7 @@
 {
   "id": "logs",
   "name": "日志查看分析插件",
-  "version": "0.5.5",
+  "version": "0.5.6",
   "protocol": "kore.plugin.v1",
   "lifecycle": "lazy",
   "depth_level": "production",
@@ -29,7 +29,7 @@
     "logs.usage": "system:read"
   },
   "triggers": [],
-  "requires_kore": ">=0.1.0 <0.2.0",
+  "requires_kore": ">=0.1.0 <0.3.0",
   "resources": {
     "memory_mb": 6,
     "cpu_quota": "20%",
@@ -40,5 +40,5 @@
   "scenario_tags": [
     "ops"
   ],
-  "size_bytes": 1601926
+  "size_bytes": 1609840
 }

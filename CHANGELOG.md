@@ -20,6 +20,10 @@
   `config.fault` 生产恒为空，只能由测试以构造参数（`logic.Registry` / `TailRequest.Fault`）
   注入；生产二进制不再有任何故障环境变量入口。G-20 语义不变，`tests/fault/` 保持全绿。
 
+## [0.5.6] - 2026-12-24
+
+- 抬 `requires_kore` 上界至 `<0.3.0`，兼容内核 0.2.0；按 RELEASE.md §1 因 `info.json` 改变 dist sha 做 patch bump。
+
 ## v0.5.5 (oss-standard) — 2026-11-25
 
 ### Docs / 配置（patch）
